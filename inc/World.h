@@ -326,27 +326,32 @@ typedef struct Animation {
 	AnimationType type;
 	SpawnType spawner;
 	union {
-		struct{
+		struct {
+			Sprite sprite_orig;
 			Sprite sprite_img;
 		};
-		struct{
-			unsigned short atlas_cx;
-			unsigned short atlas_cy;
+		struct {
+			unsigned int atlas_cx;
+			unsigned int atlas_cy;
+			Sprite atlas_orig;
 			Sprite atlas_img;
 			SubSprite (*atlas_get)(struct Animation*,World*,int32_t,int32_t);
 		};
-		struct{
+		struct {
+			Vector sprites_orig;
 			Vector sprites_img;
 			SubSprite (*sprites_get)(struct Animation*,World*,int32_t,int32_t);
 		};
-		struct{
-			unsigned short aatlas_cx;
-			unsigned short aatlas_cy;
+		struct {
+			unsigned int aatlas_cx;
+			unsigned int aatlas_cy;
+			Sprite aatlas_orig;
 			Sprite aatlas_img;
 			Timepoint aatlas_start;
 			FDuration aatlas_duration;
 		};
-		struct{
+		struct {
+			Vector animation_orig;
 			Vector animation_img;
 			Timepoint animation_start;
 			FDuration animation_duration;
@@ -372,13 +377,15 @@ Animation Animation_New(AnimationType type){
 Animation Animation_Make_Sprite(char* Path){
 	Animation a;
 	a.type = ANIMATIONTYPE_SPRITE;
-	a.sprite_img = Sprite_Load(Path);
+	a.sprite_orig = Sprite_Load(Path);
+	a.sprite_img = Sprite_Cpy(&a.sprite_orig);
 	return a;
 }
 Animation Animation_Make_Atlas(char* Path,unsigned short cx,unsigned short cy,SubSprite (*atlas_get)(struct Animation*,World*,int32_t,int32_t)){
 	Animation a;
 	a.type = ANIMATIONTYPE_ATLAS;
-	a.atlas_img = Sprite_Load(Path);
+	a.atlas_orig = Sprite_Load(Path);
+	a.atlas_img = Sprite_Cpy(&a.atlas_orig);
 	a.atlas_cx = cx;
 	a.atlas_cy = cy;
 	a.atlas_get = atlas_get;
@@ -387,11 +394,14 @@ Animation Animation_Make_Atlas(char* Path,unsigned short cx,unsigned short cy,Su
 Animation Animation_Make_Sprites(char** Paths,SubSprite (*sprites_get)(struct Animation*,World*,int32_t,int32_t)){
 	Animation a;
 	a.type = ANIMATIONTYPE_SPRITES;
+	a.sprites_orig = Vector_New(sizeof(Sprite));
 	a.sprites_img = Vector_New(sizeof(Sprite));
 	a.sprites_get = sprites_get;
 
 	for(int i = 0;Paths[i];i++){
-		Vector_Push(&a.sprites_img,(Sprite[]){ Sprite_Load(Paths[i]) });
+		Sprite img = Sprite_Load(Paths[i]);
+		Vector_Push(&a.sprites_img, (Sprite[]){ Sprite_Cpy(&img) });
+		Vector_Push(&a.sprites_orig,(Sprite[]){ img });
 	}
 
 	return a;
@@ -399,7 +409,8 @@ Animation Animation_Make_Sprites(char** Paths,SubSprite (*sprites_get)(struct An
 Animation Animation_Make_AnimationAtlas(char* Path,unsigned short cx,unsigned short cy,FDuration aatlas_duration){
 	Animation a;
 	a.type = ANIMATIONTYPE_ANIMATIONATLAS;
-	a.aatlas_img = Sprite_Load(Path);
+	a.aatlas_orig = Sprite_Load(Path);
+	a.aatlas_img = Sprite_Cpy(&a.aatlas_orig);
 	a.aatlas_cx = cx;
 	a.aatlas_cy = cy;
 	a.aatlas_start = Time_Nano();
@@ -409,12 +420,15 @@ Animation Animation_Make_AnimationAtlas(char* Path,unsigned short cx,unsigned sh
 Animation Animation_Make_Animation(char** Paths,FDuration animation_duration){
 	Animation a;
 	a.type = ANIMATIONTYPE_ANIMATION;
+	a.animation_orig = Vector_New(sizeof(Sprite));
 	a.animation_img = Vector_New(sizeof(Sprite));
 	a.animation_start = Time_Nano();
 	a.animation_duration = animation_duration;
 
 	for(int i = 0;Paths[i];i++){
-		Vector_Push(&a.animation_img,(Sprite[]){ Sprite_Load(Paths[i]) });
+		Sprite img = Sprite_Load(Paths[i]);
+		Vector_Push(&a.animation_img, (Sprite[]){ Sprite_Cpy(&img) });
+		Vector_Push(&a.animation_orig,(Sprite[]){ img });
 	}
 
 	return a;
@@ -477,7 +491,8 @@ void Animation_Resize(Animation* a,unsigned int width,unsigned int height){
 			break;
 		case ANIMATIONTYPE_SPRITE:{
 			if(a->sprite_img.w != width || a->sprite_img.h != height){
-				Sprite_Reload(&a->sprite_img,width,height);
+				Sprite_Free(&a->sprite_img);
+				a->sprite_img = Sprite_LoadResize(&a->sprite_orig,width,height);
 			}
 			break;
 		}
@@ -485,16 +500,19 @@ void Animation_Resize(Animation* a,unsigned int width,unsigned int height){
 			const unsigned int w = a->atlas_img.w / a->atlas_cx;
 			const unsigned int h = a->atlas_img.h / a->atlas_cy;
 			if(w != width || h != height){
-				Sprite_Reload(&a->atlas_img,width * a->atlas_cx,height * a->atlas_cy);
+				Sprite_Free(&a->atlas_img);
+				a->atlas_img = Sprite_LoadResize(&a->atlas_orig,width * a->atlas_cx,height * a->atlas_cy);
 			}
 			break;
 		}
 		case ANIMATIONTYPE_SPRITES:{
 			for(int i = 0;i<a->sprites_img.size;i++){
+				Sprite* o = (Sprite*)Vector_Get(&a->sprites_orig,i);
 				Sprite* s = (Sprite*)Vector_Get(&a->sprites_img,i);
 
 				if(s->w != width || s->h != height){
-					Sprite_Reload(s,width,height);
+					Sprite_Free(s);
+					*s = Sprite_LoadResize(o,width,height);
 				}
 			}
 			break;
@@ -503,16 +521,19 @@ void Animation_Resize(Animation* a,unsigned int width,unsigned int height){
 			const unsigned int w = a->aatlas_img.w / a->aatlas_cx;
 			const unsigned int h = a->aatlas_img.h / a->aatlas_cy;
 			if(w != width || h != height){
-				Sprite_Reload(&a->aatlas_img,width * a->aatlas_cx,height * a->aatlas_cy);
+				Sprite_Free(&a->aatlas_img);
+				a->atlas_img = Sprite_LoadResize(&a->aatlas_orig,width * a->aatlas_cx,height * a->aatlas_cy);
 			}
 			break;
 		}
 		case ANIMATIONTYPE_ANIMATION:{
 			for(int i = 0;i<a->animation_img.size;i++){
+				Sprite* o = (Sprite*)Vector_Get(&a->animation_orig,i);
 				Sprite* s = (Sprite*)Vector_Get(&a->animation_img,i);
 
 				if(s->w != width || s->h != height){
-					Sprite_Reload(s,width,height);
+					Sprite_Free(s);
+					*s = Sprite_LoadResize(o,width,height);
 				}
 			}
 			break;
@@ -526,32 +547,44 @@ void Animation_Free(Animation* a){
 		case ANIMATIONTYPE_NONE:
 			break;
 		case ANIMATIONTYPE_SPRITE:{
+			Sprite_Free(&a->sprite_orig);
 			Sprite_Free(&a->sprite_img);
 			break;
 		}
 		case ANIMATIONTYPE_ATLAS:{
+			Sprite_Free(&a->atlas_orig);
 			Sprite_Free(&a->atlas_img);
 			a->atlas_get = NULL;
 			break;
 		}
 		case ANIMATIONTYPE_SPRITES:{
 			for(int i = 0;i<a->sprites_img.size;i++){
+				Sprite* o = (Sprite*)Vector_Get(&a->sprites_orig,i);
+				Sprite_Free(o);
+
 				Sprite* s = (Sprite*)Vector_Get(&a->sprites_img,i);
 				Sprite_Free(s);
 			}
+
+			Vector_Free(&a->sprites_orig);
 			Vector_Free(&a->sprites_img);
 			a->sprites_get = NULL;
 			break;
 		}
 		case ANIMATIONTYPE_ANIMATIONATLAS:{
+			Sprite_Free(&a->aatlas_orig);
 			Sprite_Free(&a->aatlas_img);
 			break;
 		}
 		case ANIMATIONTYPE_ANIMATION:{
 			for(int i = 0;i<a->animation_img.size;i++){
+				Sprite* o = (Sprite*)Vector_Get(&a->animation_orig,i);
+				Sprite_Free(o);
+
 				Sprite* s = (Sprite*)Vector_Get(&a->animation_img,i);
 				Sprite_Free(s);
 			}
+			Vector_Free(&a->animation_orig);
 			Vector_Free(&a->animation_img);
 			break;
 		}

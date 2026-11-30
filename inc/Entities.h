@@ -139,14 +139,14 @@ typedef uint32_t Entity_LD;
 
 #define WORLD_PLAYER_DIM_X	               	0.5f
 #define WORLD_PLAYER_DIM_Y					1.2f
-#define WORLD_PLAYER_ACC		            	30.0f
-#define WORLD_PLAYER_ACC_MAX		            50.0f
-#define WORLD_PLAYER_VEL_CLP		            0.01f
-#define WORLD_PLAYER_VEL_MAX	            	5.0f
+#define WORLD_PLAYER_ACC		            30.0f
+#define WORLD_PLAYER_ACC_MAX		        50.0f
+#define WORLD_PLAYER_VEL_CLP		        0.01f
+#define WORLD_PLAYER_VEL_MAX	            5.0f
 #define WORLD_PLAYER_DOOR_EXIT_DISTANCE		1.5f
-#define WORLD_PLAYER_INVENTORY_WIDTH			(9)
-#define WORLD_PLAYER_INVENTORY_HEIGHT			(3)
-#define WORLD_PLAYER_DESTROY_TIME				1.0f
+#define WORLD_PLAYER_INVENTORY_WIDTH		(9)
+#define WORLD_PLAYER_INVENTORY_HEIGHT		(3)
+#define WORLD_PLAYER_DESTROY_TIME			1.0f
 #define WORLD_PLAYER_SAVE_MAGIC				0x504C5952U
 
 typedef struct World_Player {
@@ -156,9 +156,10 @@ typedef struct World_Player {
 	union {
 		Entity_LD look_data;
 		struct {
-			Entity_LD lr : 4;
-			Entity_LD lookdir : 4;
-			Entity_LD padding0 : 24;
+			Entity_LD lr : 1;
+			Entity_LD ud : 1;
+			Entity_LD xy : 1;
+			Entity_LD padding0 : 29;
 		};
 	};
 	union {
@@ -167,9 +168,6 @@ typedef struct World_Player {
 			uint32_t attacking : 1;
 			uint32_t padding1 : 31;
 		};
-	};
-	struct {
-		
 	};
 	World_Item_Stack hand;
 	World_Inventory inventory;
@@ -222,14 +220,15 @@ void World_Player_Update(World_Player* m,World* w,float t){
 	const char exiting_door = w && w->portal_exit_timer > 0.0f;
 	if(exiting_door) w->portal_exit_timer = F32_Max(0.0f,w->portal_exit_timer - t);
 
-	if(m->e.v.x != 0.0f || m->e.v.y != 0.0f){
-		m->lr = m->e.v.x < 0.0f ? ENTITY_LD_LEFT : ENTITY_LD_RIGHT;
+	if(m->e.v.x != 0.0f)
+		m->lr = m->e.v.x < 0.0f;
 
-		if(F32_Abs(m->e.v.x) >= F32_Abs(m->e.v.y))
-			m->lookdir = m->lr;
-		else
-			m->lookdir = m->e.v.y < 0.0f ? ENTITY_LD_UP : ENTITY_LD_DOWN;
-	}
+	if(m->e.v.y != 0.0f)
+		m->ud = m->e.v.y < 0.0f;
+
+	if(m->e.v.x != 0.0f || m->e.v.y != 0.0f)
+		m->xy = m->ud ? F32_Abs(m->e.v.x) >= F32_Abs(m->e.v.y) : F32_Abs(m->e.v.x) > F32_Abs(m->e.v.y);
+
 
 	if(F32_Abs(m->e.v.x) > WORLD_PLAYER_VEL_CLP){
 		const float add = -F32_Sign(m->e.v.x) * WORLD_PLAYER_ACC * t;
@@ -613,7 +612,7 @@ SubSprite World_Player_GetRender(World_Player* m,EntityAtlas* ea){
 	if(m->attacking){
 		const FDuration d = Animation_Phase(m->start,5.0);
 		ox = (unsigned int)(4.0 * d);
-		oy = m->lr == ENTITY_LD_RIGHT ? 4U : 5U;
+		oy = !m->lr ? 5U : 6U;
 	}else{
 		if(m->e.v.x == 0.0f && m->e.v.y == 0.0f){
 			ox = 0U;
@@ -623,7 +622,13 @@ SubSprite World_Player_GetRender(World_Player* m,EntityAtlas* ea){
 			ox = (unsigned int)(4.0 * d);
 		}
 
-		oy = (uint32_t)m->lookdir - ENTITY_LD_DOWN;
+		if(m->xy){
+			if(m->lr)	oy = 2U;
+			else		oy = 3U;
+		}else{
+			if(m->ud)	oy = 4U;
+			else		oy = m->lr ? 0U : 1U;
+		}
 	}
 
 	const uint32_t dx = ea->atlas.w / ea->cx;
@@ -643,7 +648,11 @@ World_Player World_Player_By(Vec2 p,Entity_ID id){
 	b.e.a = (Vec2){ 0.0f,0.0f };
 	b.spawn = p;
 	b.start = 0UL;
-	b.lookdir = ENTITY_LD_DOWN;
+	
+	b.lr = 0U;
+	b.ud = 0U;
+	b.xy = 0U;
+	
 	b.attacking = 0U;
 
 	if(!World_Inventory_Init(&b.inventory,WORLD_PLAYER_INVENTORY_WIDTH * WORLD_PLAYER_INVENTORY_HEIGHT,WORLD_PLAYER_INVENTORY_WIDTH))

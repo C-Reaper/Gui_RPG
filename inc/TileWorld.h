@@ -328,8 +328,8 @@ TileWorld TileWorld_New(char* path_world,char* path_blocks,char* path_figures,ch
 	EntityAtlas entity_atlases[ENTITY_ID_COUNT] = { 0 };
 	entity_atlases[ENTITY_ID_BLACKHAIR - 1U] = EntityAtlas_Make(
 		path_figures,
-		"Fox6.png",
-		4,6,
+		"Fox7.png",
+		4,7,
 		2.0f,1.6f,
 		(void(*)(void*,void*,const float))World_Player_Update,
 		(void(*)(void*,const float,const float))World_Player_Move,
